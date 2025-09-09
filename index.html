@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>FaceMask - 图片贴图工具</title>
+    <link rel="stylesheet" href="styles/main.css">
+</head>
+<body>
+    <!-- 头部 -->
+    <header class="header">
+        <h1>FaceMask</h1>
+        <p>轻松为图片添加有趣的贴图</p>
+    </header>
+
+    <!-- 主容器 -->
+    <main class="container">
+        <!-- 左侧：上传区域 -->
+        <section class="upload-section">
+            <div id="dropZone" class="drop-zone">
+                <div class="drop-zone-content">
+                    <div class="upload-icon">📷</div>
+                    <p>点击或拖拽图片到此处</p>
+                    <p class="file-hint">支持 JPG, PNG 格式</p>
+                    <input type="file" id="fileInput" accept="image/*" hidden>
+                </div>
+            </div>
+        </section>
+
+        <!-- 中间：画布区域 -->
+        <section class="canvas-section">
+            <div class="canvas-container">
+                <canvas id="mainCanvas"></canvas>
+                <div class="canvas-placeholder">
+                    <p>请先上传一张图片</p>
+                </div>
+            </div>
+            
+            <!-- 工具栏 -->
+            <div class="toolbar">
+                <button id="undoBtn" class="btn btn-secondary" disabled>
+                    撤销
+                </button>
+                <button id="clearBtn" class="btn btn-secondary" disabled>
+                    清除贴图
+                </button>
+                <button id="resetBtn" class="btn btn-secondary" disabled>
+                    重置
+                </button>
+                <div class="toolbar-spacer"></div>
+                <button id="exportBtn" class="btn btn-primary" disabled>
+                    导出图片
+                </button>
+            </div>
+        </section>
+
+        <!-- 右侧：贴图选择 -->
+        <section class="sticker-section">
+            <div class="sticker-tabs">
+                <button class="tab-btn active" data-category="emoji">表情</button>
+                <button class="tab-btn" data-category="decorations">装饰</button>
+                <button class="tab-btn" data-category="text">文字</button>
+            </div>
+            <div class="sticker-grid" id="stickerGrid">
+                <!-- 动态加载贴图 -->
+            </div>
+            <div class="custom-upload">
+                <button id="customStickerBtn" class="btn btn-outline">
+                    上传自定义贴图
+                </button>
+                <input type="file" id="customStickerInput" accept="image/*" hidden>
+            </div>
+        </section>
+    </main>
+
+    <!-- 脚本 -->
+    <script src="scripts/utils.js"></script>
+    <script src="scripts/upload.js"></script>
+    <script src="scripts/sticker.js"></script>
+    <script src="scripts/canvas.js"></script>
+    <script src="scripts/app.js"></script>
+</body>
+</html>
