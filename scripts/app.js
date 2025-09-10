@@ -12,7 +12,21 @@ class FaceMaskApp {
             selectedSticker: null,
             history: [],
             stickers: [],
-            maxHistorySize: 20
+            maxHistorySize: 20,
+            mode: 'add' // 'add' 或 'edit'
+        };
+        
+        // 拖拽状态
+        this.dragState = {
+            isDragging: false,
+            dragType: null, // 'move' 或 'resize'
+            startX: 0,
+            startY: 0,
+            startStickerX: 0,
+            startStickerY: 0,
+            startWidth: 0,
+            startHeight: 0,
+            activeHandle: null
         };
         
         // 初始化
@@ -54,9 +68,31 @@ class FaceMaskApp {
             this.exportImage();
         });
         
-        // Canvas点击事件
-        this.canvasManager.canvas.addEventListener('click', (e) => {
-            this.handleCanvasClick(e);
+        // 模式切换按钮
+        document.getElementById('addModeBtn').addEventListener('click', () => {
+            this.switchMode('add');
+        });
+        
+        document.getElementById('editModeBtn').addEventListener('click', () => {
+            this.switchMode('edit');
+        });
+        
+        // Canvas鼠标事件
+        this.canvasManager.canvas.addEventListener('mousedown', (e) => {
+            this.handleCanvasMouseDown(e);
+        });
+        
+        this.canvasManager.canvas.addEventListener('mousemove', (e) => {
+            this.handleCanvasMouseMove(e);
+        });
+        
+        this.canvasManager.canvas.addEventListener('mouseup', (e) => {
+            this.handleCanvasMouseUp(e);
+        });
+        
+        // 防止拖拽时选中文本
+        this.canvasManager.canvas.addEventListener('selectstart', (e) => {
+            e.preventDefault();
         });
         
         // 键盘快捷键
@@ -102,18 +138,13 @@ class FaceMaskApp {
         this.updateUI();
     }
     
-    // 处理Canvas点击
-    handleCanvasClick(event) {
-        if (!this.state.selectedSticker || !this.state.imageLoaded) {
-            if (!this.state.imageLoaded) {
-                Utils.showToast('请先上传一张图片', 'error');
-            } else if (!this.state.selectedSticker) {
-                Utils.showToast('请先选择一个贴图', 'error');
-            }
+    // 处理Canvas鼠标按下
+    handleCanvasMouseDown(event) {
+        if (!this.state.imageLoaded) {
+            Utils.showToast('请先上传一张图片', 'error');
             return;
         }
         
-        // 将屏幕坐标转换为画布坐标
         const canvasCoords = this.canvasManager.screenToCanvas(event.clientX, event.clientY);
         
         // 检查点击位置是否在画布内
@@ -121,8 +152,53 @@ class FaceMaskApp {
             return;
         }
         
-        // 添加贴图到画布
-        this.addSticker(this.state.selectedSticker, canvasCoords.x, canvasCoords.y);
+        // 检查是否点击了控制点
+        const handle = this.canvasManager.hitTestHandle(canvasCoords.x, canvasCoords.y);
+        if (handle) {
+            this.startResize(event, handle);
+            return;
+        }
+        
+        // 检查是否点击了贴图
+        const clickedSticker = this.canvasManager.findStickerAtPoint(canvasCoords.x, canvasCoords.y, this.state.stickers);
+        
+        if (clickedSticker) {
+            // 选中贴图并开始移动
+            this.selectSticker(clickedSticker);
+            this.startMove(event, clickedSticker);
+        } else if (this.state.mode === 'add' && this.state.selectedSticker) {
+            // 添加新贴图
+            this.addSticker(this.state.selectedSticker, canvasCoords.x, canvasCoords.y);
+        } else {
+            // 取消选中
+            this.selectSticker(null);
+        }
+    }
+    
+    // 处理Canvas鼠标移动
+    handleCanvasMouseMove(event) {
+        if (!this.state.imageLoaded) return;
+        
+        const canvasCoords = this.canvasManager.screenToCanvas(event.clientX, event.clientY);
+        
+        // 更新鼠标指针样式
+        const cursor = this.canvasManager.getCursorStyle(canvasCoords.x, canvasCoords.y);
+        this.canvasManager.canvas.style.cursor = cursor;
+        
+        if (this.dragState.isDragging) {
+            if (this.dragState.dragType === 'move') {
+                this.updateMove(event);
+            } else if (this.dragState.dragType === 'resize') {
+                this.updateResize(event);
+            }
+        }
+    }
+    
+    // 处理Canvas鼠标抬起
+    handleCanvasMouseUp(event) {
+        if (this.dragState.isDragging) {
+            this.endDrag();
+        }
     }
     
     // 添加贴图
@@ -290,6 +366,11 @@ class FaceMaskApp {
         document.getElementById('resetBtn').disabled = !hasImage && !hasStickers;
         document.getElementById('exportBtn').disabled = !hasImage;
         
+        // 更新模式按钮状态
+        document.querySelectorAll('.btn-mode').forEach(btn => {
+            btn.classList.toggle('active', btn.dataset.mode === this.state.mode);
+        });
+        
         // 显示/隐藏画布
         const canvas = document.getElementById('mainCanvas');
         const placeholder = document.querySelector('.canvas-placeholder');
@@ -302,12 +383,8 @@ class FaceMaskApp {
             placeholder.style.display = 'flex';
         }
         
-        // 更新画布光标样式
-        if (hasImage && this.state.selectedSticker) {
-            canvas.style.cursor = 'crosshair';
-        } else if (hasImage) {
-            canvas.style.cursor = 'pointer';
-        } else {
+        // 更新画布光标样式（不在这里设置，由鼠标移动事件处理）
+        if (!hasImage) {
             canvas.style.cursor = 'default';
         }
     }
@@ -323,6 +400,149 @@ class FaceMaskApp {
                 height: this.canvasManager.canvas.height
             } : null
         };
+    }
+    
+    // 选中贴图
+    selectSticker(sticker) {
+        // 保存之前的选中状态（如果需要）
+        if (this.canvasManager.selectedSticker !== sticker) {
+            this.canvasManager.setSelectedSticker(sticker);
+            this.redrawCanvas();
+        }
+    }
+    
+    // 开始移动贴图
+    startMove(event, sticker) {
+        this.dragState.isDragging = true;
+        this.dragState.dragType = 'move';
+        this.dragState.startX = event.clientX;
+        this.dragState.startY = event.clientY;
+        this.dragState.startStickerX = sticker.x;
+        this.dragState.startStickerY = sticker.y;
+        
+        // 保存状态到历史记录
+        this.saveHistory();
+    }
+    
+    // 开始调整尺寸
+    startResize(event, handle) {
+        const sticker = this.canvasManager.selectedSticker;
+        if (!sticker) return;
+        
+        this.dragState.isDragging = true;
+        this.dragState.dragType = 'resize';
+        this.dragState.startX = event.clientX;
+        this.dragState.startY = event.clientY;
+        this.dragState.startStickerX = sticker.x;
+        this.dragState.startStickerY = sticker.y;
+        this.dragState.startWidth = sticker.width;
+        this.dragState.startHeight = sticker.height;
+        this.dragState.activeHandle = handle;
+        
+        // 保存状态到历史记录
+        this.saveHistory();
+    }
+    
+    // 更新移动
+    updateMove(event) {
+        const sticker = this.canvasManager.selectedSticker;
+        if (!sticker) return;
+        
+        const deltaX = event.clientX - this.dragState.startX;
+        const deltaY = event.clientY - this.dragState.startY;
+        
+        // 转换屏幕坐标差值到画布坐标差值
+        const rect = this.canvasManager.canvas.getBoundingClientRect();
+        const scaleX = this.canvasManager.canvas.width / rect.width;
+        const scaleY = this.canvasManager.canvas.height / rect.height;
+        
+        const canvasDeltaX = deltaX * scaleX;
+        const canvasDeltaY = deltaY * scaleY;
+        
+        const newX = this.dragState.startStickerX + canvasDeltaX;
+        const newY = this.dragState.startStickerY + canvasDeltaY;
+        
+        // 限制在画布范围内
+        const halfWidth = sticker.width / 2;
+        const halfHeight = sticker.height / 2;
+        const clampedX = Math.max(halfWidth, Math.min(this.canvasManager.canvas.width - halfWidth, newX));
+        const clampedY = Math.max(halfHeight, Math.min(this.canvasManager.canvas.height - halfHeight, newY));
+        
+        this.canvasManager.updateStickerPosition(sticker, clampedX, clampedY);
+        this.redrawCanvas();
+    }
+    
+    // 更新尺寸调整
+    updateResize(event) {
+        const sticker = this.canvasManager.selectedSticker;
+        if (!sticker || !this.dragState.activeHandle) return;
+        
+        const deltaX = event.clientX - this.dragState.startX;
+        const deltaY = event.clientY - this.dragState.startY;
+        
+        // 转换屏幕坐标差值到画布坐标差值
+        const rect = this.canvasManager.canvas.getBoundingClientRect();
+        const scaleX = this.canvasManager.canvas.width / rect.width;
+        const scaleY = this.canvasManager.canvas.height / rect.height;
+        
+        const canvasDeltaX = deltaX * scaleX;
+        const canvasDeltaY = deltaY * scaleY;
+        
+        // 根据控制点计算新尺寸
+        let newWidth = this.dragState.startWidth;
+        let newHeight = this.dragState.startHeight;
+        
+        const handle = this.dragState.activeHandle;
+        switch (handle.cornerIndex) {
+            case 0: // 左上角
+                newWidth -= canvasDeltaX;
+                newHeight -= canvasDeltaY;
+                break;
+            case 1: // 右上角
+                newWidth += canvasDeltaX;
+                newHeight -= canvasDeltaY;
+                break;
+            case 2: // 右下角
+                newWidth += canvasDeltaX;
+                newHeight += canvasDeltaY;
+                break;
+            case 3: // 左下角
+                newWidth -= canvasDeltaX;
+                newHeight += canvasDeltaY;
+                break;
+        }
+        
+        // 保持宽高比（按住Shift键）
+        if (event.shiftKey) {
+            const aspectRatio = this.dragState.startWidth / this.dragState.startHeight;
+            if (Math.abs(newWidth - this.dragState.startWidth) > Math.abs(newHeight - this.dragState.startHeight)) {
+                newHeight = newWidth / aspectRatio;
+            } else {
+                newWidth = newHeight * aspectRatio;
+            }
+        }
+        
+        this.canvasManager.updateStickerSize(sticker, newWidth, newHeight);
+        this.redrawCanvas();
+    }
+    
+    // 结束拖拽
+    endDrag() {
+        this.dragState.isDragging = false;
+        this.dragState.dragType = null;
+        this.dragState.activeHandle = null;
+        
+        // 更新UI
+        this.updateUI();
+    }
+    
+    // 切换模式
+    switchMode(mode) {
+        this.state.mode = mode;
+        if (mode === 'add') {
+            this.selectSticker(null);
+        }
+        this.updateUI();
     }
 }
 

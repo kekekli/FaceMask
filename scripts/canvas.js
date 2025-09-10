@@ -6,6 +6,11 @@ class CanvasManager {
         this.scale = 1;
         this.offsetX = 0;
         this.offsetY = 0;
+        
+        // 选中状态相关
+        this.selectedSticker = null;
+        this.selectionHandles = [];
+        this.handleSize = 8;
     }
     
     // 设置背景图片
@@ -109,6 +114,9 @@ class CanvasManager {
         for (const sticker of stickers) {
             await this.addSticker(sticker);
         }
+        
+        // 绘制选中状态
+        this.drawSelection();
     }
     
     // 清空画布
@@ -148,5 +156,177 @@ class CanvasManager {
             x: this.canvas.width / 2,
             y: this.canvas.height / 2
         };
+    }
+    
+    // 设置选中的贴图
+    setSelectedSticker(sticker) {
+        this.selectedSticker = sticker;
+        if (sticker) {
+            this.calculateSelectionHandles(sticker);
+        } else {
+            this.selectionHandles = [];
+        }
+    }
+    
+    // 计算选中框控制点位置
+    calculateSelectionHandles(sticker) {
+        const hw = sticker.width / 2;
+        const hh = sticker.height / 2;
+        const cos = Math.cos(sticker.rotation * Math.PI / 180);
+        const sin = Math.sin(sticker.rotation * Math.PI / 180);
+        
+        // 四个角的控制点（相对于贴图中心）
+        const corners = [
+            {x: -hw, y: -hh, cursor: 'nw-resize', type: 'corner'},
+            {x: hw, y: -hh, cursor: 'ne-resize', type: 'corner'},
+            {x: hw, y: hh, cursor: 'se-resize', type: 'corner'},
+            {x: -hw, y: hh, cursor: 'sw-resize', type: 'corner'}
+        ];
+        
+        this.selectionHandles = corners.map(corner => {
+            // 应用旋转变换
+            const rotatedX = corner.x * cos - corner.y * sin;
+            const rotatedY = corner.x * sin + corner.y * cos;
+            
+            return {
+                x: sticker.x + rotatedX,
+                y: sticker.y + rotatedY,
+                cursor: corner.cursor,
+                type: corner.type,
+                cornerIndex: corners.indexOf(corner)
+            };
+        });
+    }
+    
+    // 绘制选中状态
+    drawSelection() {
+        if (!this.selectedSticker) return;
+        
+        this.ctx.save();
+        
+        // 绘制选中边框
+        this.ctx.strokeStyle = '#667eea';
+        this.ctx.lineWidth = 2;
+        this.ctx.setLineDash([5, 5]);
+        
+        const sticker = this.selectedSticker;
+        const hw = sticker.width / 2;
+        const hh = sticker.height / 2;
+        
+        this.ctx.translate(sticker.x, sticker.y);
+        this.ctx.rotate(sticker.rotation * Math.PI / 180);
+        
+        // 绘制边框
+        this.ctx.strokeRect(-hw, -hh, sticker.width, sticker.height);
+        
+        this.ctx.restore();
+        
+        // 绘制控制点
+        this.drawSelectionHandles();
+    }
+    
+    // 绘制控制点
+    drawSelectionHandles() {
+        this.ctx.save();
+        
+        this.ctx.fillStyle = '#667eea';
+        this.ctx.strokeStyle = '#ffffff';
+        this.ctx.lineWidth = 2;
+        this.ctx.setLineDash([]);
+        
+        this.selectionHandles.forEach(handle => {
+            this.ctx.fillRect(
+                handle.x - this.handleSize / 2,
+                handle.y - this.handleSize / 2,
+                this.handleSize,
+                this.handleSize
+            );
+            this.ctx.strokeRect(
+                handle.x - this.handleSize / 2,
+                handle.y - this.handleSize / 2,
+                this.handleSize,
+                this.handleSize
+            );
+        });
+        
+        this.ctx.restore();
+    }
+    
+    // 碰撞检测：检查点是否在贴图内
+    hitTestSticker(x, y, sticker) {
+        // 将点转换到贴图的本地坐标系
+        const cos = Math.cos(-sticker.rotation * Math.PI / 180);
+        const sin = Math.sin(-sticker.rotation * Math.PI / 180);
+        const dx = x - sticker.x;
+        const dy = y - sticker.y;
+        const localX = dx * cos - dy * sin;
+        const localY = dx * sin + dy * cos;
+        
+        // 检查是否在贴图边界内
+        return Math.abs(localX) <= sticker.width / 2 && 
+               Math.abs(localY) <= sticker.height / 2;
+    }
+    
+    // 检查点击是否在控制点上
+    hitTestHandle(x, y) {
+        for (const handle of this.selectionHandles) {
+            const dx = x - handle.x;
+            const dy = y - handle.y;
+            const distance = Math.sqrt(dx * dx + dy * dy);
+            
+            if (distance <= this.handleSize) {
+                return handle;
+            }
+        }
+        return null;
+    }
+    
+    // 查找点击位置的贴图（从上到下）
+    findStickerAtPoint(x, y, stickers) {
+        // 从数组末尾开始查找（最后绘制的在最上层）
+        for (let i = stickers.length - 1; i >= 0; i--) {
+            if (this.hitTestSticker(x, y, stickers[i])) {
+                return stickers[i];
+            }
+        }
+        return null;
+    }
+    
+    // 更新选中贴图位置
+    updateStickerPosition(sticker, newX, newY) {
+        sticker.x = newX;
+        sticker.y = newY;
+        
+        // 更新控制点位置
+        if (this.selectedSticker === sticker) {
+            this.calculateSelectionHandles(sticker);
+        }
+    }
+    
+    // 更新选中贴图尺寸
+    updateStickerSize(sticker, newWidth, newHeight) {
+        // 设置最小尺寸
+        const minSize = 20;
+        sticker.width = Math.max(minSize, Math.abs(newWidth));
+        sticker.height = Math.max(minSize, Math.abs(newHeight));
+        
+        // 更新控制点位置
+        if (this.selectedSticker === sticker) {
+            this.calculateSelectionHandles(sticker);
+        }
+    }
+    
+    // 获取鼠标指针样式
+    getCursorStyle(x, y) {
+        const handle = this.hitTestHandle(x, y);
+        if (handle) {
+            return handle.cursor;
+        }
+        
+        if (this.selectedSticker && this.hitTestSticker(x, y, this.selectedSticker)) {
+            return 'move';
+        }
+        
+        return 'default';
     }
 }
