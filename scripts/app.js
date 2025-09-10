@@ -19,13 +19,15 @@ class FaceMaskApp {
         // 拖拽状态
         this.dragState = {
             isDragging: false,
-            dragType: null, // 'move' 或 'resize'
+            dragType: null, // 'move' 或 'resize' 或 'rotate'
             startX: 0,
             startY: 0,
             startStickerX: 0,
             startStickerY: 0,
             startWidth: 0,
             startHeight: 0,
+            startRotation: 0,  // 新增：初始旋转角度
+            startAngle: 0,     // 新增：初始角度
             activeHandle: null
         };
         
@@ -95,6 +97,36 @@ class FaceMaskApp {
             e.preventDefault();
         });
         
+        // 添加触摸事件支持
+        this.canvasManager.canvas.addEventListener('touchstart', (e) => {
+            e.preventDefault(); // 防止页面滚动
+            // 将触摸事件转换为鼠标事件格式
+            const touch = e.touches[0];
+            const mouseEvent = {
+                clientX: touch.clientX,
+                clientY: touch.clientY,
+                preventDefault: () => {}
+            };
+            this.handleCanvasMouseDown(mouseEvent);
+        }, { passive: false });
+
+        this.canvasManager.canvas.addEventListener('touchmove', (e) => {
+            e.preventDefault();
+            if (e.touches.length === 1) {
+                const touch = e.touches[0];
+                const mouseEvent = {
+                    clientX: touch.clientX,
+                    clientY: touch.clientY
+                };
+                this.handleCanvasMouseMove(mouseEvent);
+            }
+        }, { passive: false });
+
+        this.canvasManager.canvas.addEventListener('touchend', (e) => {
+            e.preventDefault();
+            this.handleCanvasMouseUp(e);
+        }, { passive: false });
+        
         // 键盘快捷键
         document.addEventListener('keydown', (e) => {
             this.handleKeyDown(e);
@@ -155,7 +187,11 @@ class FaceMaskApp {
         // 检查是否点击了控制点
         const handle = this.canvasManager.hitTestHandle(canvasCoords.x, canvasCoords.y);
         if (handle) {
-            this.startResize(event, handle);
+            if (handle.type === 'rotate') {
+                this.startRotate(event, handle);  // 新增旋转处理
+            } else {
+                this.startResize(event, handle);
+            }
             return;
         }
         
@@ -190,6 +226,8 @@ class FaceMaskApp {
                 this.updateMove(event);
             } else if (this.dragState.dragType === 'resize') {
                 this.updateResize(event);
+            } else if (this.dragState.dragType === 'rotate') {
+                this.updateRotate(event);
             }
         }
     }
@@ -319,7 +357,8 @@ class FaceMaskApp {
         }
         
         try {
-            const dataURL = this.canvasManager.export('png', 0.9);
+            // 使用PNG格式导出，保证最高质量
+            const dataURL = this.canvasManager.export('png');
             const filename = `facemask_${new Date().toISOString().slice(0, 19).replace(/[:.]/g, '-')}.png`;
             
             Utils.downloadFile(dataURL, filename);
@@ -523,6 +562,50 @@ class FaceMaskApp {
         }
         
         this.canvasManager.updateStickerSize(sticker, newWidth, newHeight);
+        this.redrawCanvas();
+    }
+    
+    // 开始旋转
+    startRotate(event, handle) {
+        const sticker = this.canvasManager.selectedSticker;
+        if (!sticker) return;
+        
+        this.dragState.isDragging = true;
+        this.dragState.dragType = 'rotate';
+        this.dragState.startRotation = sticker.rotation || 0;
+        
+        // 计算初始角度
+        const canvasCoords = this.canvasManager.screenToCanvas(event.clientX, event.clientY);
+        const angle = Math.atan2(
+            canvasCoords.y - sticker.y,
+            canvasCoords.x - sticker.x
+        );
+        this.dragState.startAngle = angle;
+        
+        this.saveHistory();
+    }
+    
+    // 更新旋转
+    updateRotate(event) {
+        const sticker = this.canvasManager.selectedSticker;
+        if (!sticker) return;
+        
+        const canvasCoords = this.canvasManager.screenToCanvas(event.clientX, event.clientY);
+        const currentAngle = Math.atan2(
+            canvasCoords.y - sticker.y,
+            canvasCoords.x - sticker.x
+        );
+        
+        const deltaAngle = currentAngle - this.dragState.startAngle;
+        let newRotation = this.dragState.startRotation + (deltaAngle * 180 / Math.PI);
+        
+        // 按住Shift键时，每15度对齐
+        if (event.shiftKey) {
+            newRotation = Math.round(newRotation / 15) * 15;
+        }
+        
+        sticker.rotation = newRotation;
+        this.canvasManager.calculateSelectionHandles(sticker);
         this.redrawCanvas();
     }
     

@@ -16,7 +16,7 @@ const Utils = {
     },
     
     // 图片压缩
-    compressImage(image, maxWidth, maxHeight, quality = 0.8) {
+    compressImage(image, maxWidth, maxHeight, quality = 1) {
         const canvas = document.createElement('canvas');
         const ctx = canvas.getContext('2d');
         

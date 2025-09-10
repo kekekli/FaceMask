@@ -128,8 +128,13 @@ class CanvasManager {
         this.offsetY = 0;
     }
     
-    // 导出图片
-    export(format = 'png', quality = 0.9) {
+    // 导出图片（优先使用PNG保证质量）
+    export(format = 'png', quality = 1) {
+        // PNG格式不需要quality参数（无损压缩）
+        if (format === 'png') {
+            return this.canvas.toDataURL('image/png');
+        }
+        // JPEG格式保留quality选项
         return this.canvas.toDataURL(`image/${format}`, quality);
     }
     
@@ -183,7 +188,7 @@ class CanvasManager {
             {x: -hw, y: hh, cursor: 'sw-resize', type: 'corner'}
         ];
         
-        this.selectionHandles = corners.map(corner => {
+        this.selectionHandles = corners.map((corner, index) => {
             // 应用旋转变换
             const rotatedX = corner.x * cos - corner.y * sin;
             const rotatedY = corner.x * sin + corner.y * cos;
@@ -193,8 +198,21 @@ class CanvasManager {
                 y: sticker.y + rotatedY,
                 cursor: corner.cursor,
                 type: corner.type,
-                cornerIndex: corners.indexOf(corner)
+                cornerIndex: index
             };
+        });
+        
+        // 添加旋转控制点（在顶部）
+        const rotateDistance = hh + 25; // 距离顶部25像素
+        const rotateX = 0 * cos - (-rotateDistance) * sin;
+        const rotateY = 0 * sin + (-rotateDistance) * cos;
+        
+        this.selectionHandles.push({
+            x: sticker.x + rotateX,
+            y: sticker.y + rotateY,
+            cursor: 'grab',
+            type: 'rotate',
+            isRotateHandle: true
         });
     }
     
@@ -229,24 +247,46 @@ class CanvasManager {
     drawSelectionHandles() {
         this.ctx.save();
         
-        this.ctx.fillStyle = '#667eea';
-        this.ctx.strokeStyle = '#ffffff';
-        this.ctx.lineWidth = 2;
-        this.ctx.setLineDash([]);
-        
         this.selectionHandles.forEach(handle => {
-            this.ctx.fillRect(
-                handle.x - this.handleSize / 2,
-                handle.y - this.handleSize / 2,
-                this.handleSize,
-                this.handleSize
-            );
-            this.ctx.strokeRect(
-                handle.x - this.handleSize / 2,
-                handle.y - this.handleSize / 2,
-                this.handleSize,
-                this.handleSize
-            );
+            if (handle.isRotateHandle) {
+                // 绘制旋转控制点（圆形）
+                this.ctx.fillStyle = '#667eea';
+                this.ctx.strokeStyle = '#ffffff';
+                this.ctx.lineWidth = 2;
+                this.ctx.setLineDash([]);
+                this.ctx.beginPath();
+                this.ctx.arc(handle.x, handle.y, 6, 0, Math.PI * 2);
+                this.ctx.fill();
+                this.ctx.stroke();
+                
+                // 绘制连接线
+                if (this.selectedSticker) {
+                    this.ctx.strokeStyle = '#667eea';
+                    this.ctx.setLineDash([2, 2]);
+                    this.ctx.beginPath();
+                    this.ctx.moveTo(this.selectedSticker.x, this.selectedSticker.y - this.selectedSticker.height/2);
+                    this.ctx.lineTo(handle.x, handle.y);
+                    this.ctx.stroke();
+                }
+            } else {
+                // 原有的方形控制点
+                this.ctx.fillStyle = '#667eea';
+                this.ctx.strokeStyle = '#ffffff';
+                this.ctx.lineWidth = 2;
+                this.ctx.setLineDash([]);
+                this.ctx.fillRect(
+                    handle.x - this.handleSize / 2,
+                    handle.y - this.handleSize / 2,
+                    this.handleSize,
+                    this.handleSize
+                );
+                this.ctx.strokeRect(
+                    handle.x - this.handleSize / 2,
+                    handle.y - this.handleSize / 2,
+                    this.handleSize,
+                    this.handleSize
+                );
+            }
         });
         
         this.ctx.restore();
